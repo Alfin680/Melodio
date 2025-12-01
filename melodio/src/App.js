@@ -1,24 +1,31 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { SignedIn, SignedOut, SignInButton, UserButton, useUser, useAuth } from "@clerk/clerk-react";
-import { Music, Search, Heart, Loader, Github } from 'lucide-react';
+import { Search, Heart, Loader } from 'lucide-react';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
 
+const LANGUAGES = ['All', 'English', 'Hindi', 'Malayalam', 'Tamil'];
+
 export default function App() {
-  const { user, isLoaded: isUserLoaded } = useUser();
+  const { user } = useUser();
   const { getToken } = useAuth();
   
   const [songs, setSongs] = useState([]);
   const [savedSongs, setSavedSongs] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedLang, setSelectedLang] = useState('All'); // New Language State
   const [loading, setLoading] = useState(true);
 
   // --- API HELPERS ---
   
-  const fetchSongs = async (mood = 'aesthetic') => {
+  const fetchSongs = async (mood, lang) => {
     setLoading(true);
+    // Use the passed mood/lang, or fallback to state/default
+    const queryMood = mood || searchTerm || 'aesthetic';
+    const queryLang = lang || selectedLang;
+
     try {
-      const res = await fetch(`${API_URL}/songs?mood=${encodeURIComponent(mood)}`);
+      const res = await fetch(`${API_URL}/songs?mood=${encodeURIComponent(queryMood)}&lang=${encodeURIComponent(queryLang)}`);
       const data = await res.json();
       setSongs(data);
     } catch (err) {
@@ -31,7 +38,7 @@ export default function App() {
   const fetchSavedSongs = useCallback(async () => {
     if (!user) return;
     try {
-      const token = await getToken(); // Get Clerk Token
+      const token = await getToken();
       const res = await fetch(`${API_URL}/saved`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -48,7 +55,6 @@ export default function App() {
     const token = await getToken();
     const isSaved = savedSongs.some(s => s.song_title === song.title);
     
-    // Optimistic Update
     if (isSaved) {
       setSavedSongs(prev => prev.filter(s => s.song_title !== song.title));
       await fetch(`${API_URL}/saved`, {
@@ -66,10 +72,20 @@ export default function App() {
     }
   };
 
-  // --- EFFECTS ---
+  // --- EVENTS ---
+
+  const handleSearch = (e) => {
+    if (e.key === 'Enter') fetchSongs(searchTerm, selectedLang);
+  };
+
+  const handleLangChange = (lang) => {
+    setSelectedLang(lang);
+    // Immediately fetch new results when language changes
+    fetchSongs(searchTerm, lang);
+  };
 
   useEffect(() => {
-    fetchSongs('aesthetic');
+    fetchSongs('aesthetic', 'All');
   }, []);
 
   useEffect(() => {
@@ -78,10 +94,6 @@ export default function App() {
   }, [user, fetchSavedSongs]);
 
   // --- RENDER ---
-
-  const handleSearch = (e) => {
-    if (e.key === 'Enter') fetchSongs(searchTerm);
-  };
 
   return (
     <div className="min-h-screen bg-neutral-950 text-white p-4 font-sans flex justify-center">
@@ -106,16 +118,35 @@ export default function App() {
         </div>
 
         {/* Search */}
-        <div className="relative">
-            <Search className="absolute left-3 top-3 text-gray-500" size={20} />
-            <input 
-                type="text" 
-                placeholder="Type mood (Gym, Sad) & Enter..."
-                className="w-full bg-neutral-900 border border-neutral-800 rounded-xl py-3 pl-10 pr-4 focus:outline-none focus:border-pink-500 transition-colors"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                onKeyDown={handleSearch}
-            />
+        <div className="space-y-4">
+            <div className="relative">
+                <Search className="absolute left-3 top-3 text-gray-500" size={20} />
+                <input 
+                    type="text" 
+                    placeholder="Type mood (Gym, Sad) & Enter..."
+                    className="w-full bg-neutral-900 border border-neutral-800 rounded-xl py-3 pl-10 pr-4 focus:outline-none focus:border-pink-500 transition-colors"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    onKeyDown={handleSearch}
+                />
+            </div>
+
+            {/* Language Chips */}
+            <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
+                {LANGUAGES.map(lang => (
+                    <button
+                        key={lang}
+                        onClick={() => handleLangChange(lang)}
+                        className={`px-3 py-1 rounded-full text-xs font-medium border transition-all whitespace-nowrap ${
+                            selectedLang === lang 
+                            ? 'bg-pink-600 border-pink-500 text-white' 
+                            : 'bg-neutral-900 border-neutral-800 text-gray-400 hover:border-gray-600'
+                        }`}
+                    >
+                        {lang}
+                    </button>
+                ))}
+            </div>
         </div>
 
         {/* List */}
@@ -128,7 +159,7 @@ export default function App() {
                     return (
                         <div key={idx} className="flex items-center justify-between p-4 bg-neutral-900/50 border border-neutral-800 rounded-xl hover:border-pink-500/50 transition-all">
                             <div className="flex items-center gap-3 overflow-hidden">
-                                {song.image && <img src={song.image} alt="art" className="w-10 h-10 rounded-lg" />}
+                                {song.image && <img src={song.image} alt="art" className="w-10 h-10 rounded-lg shrink-0" />}
                                 <div className="truncate">
                                     <h3 className="font-bold text-sm truncate">{song.title}</h3>
                                     <p className="text-xs text-gray-400 truncate">{song.artist}</p>
